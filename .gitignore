@@ -1,0 +1,26 @@
+# Rust build output
+/target
+**/*.rs.bk
+*.pdb
+*.profraw
+
+# Phase 0 spike output (logs, inventories, snapshots of Live recovery files)
+/phase0-output/
+spike-snapshots/
+*.log
+
+# OS metadata
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+
+# Editors / IDEs
+.idea/
+.vscode/
+*.swp
+*~
+
+# Local secrets or environment files (never commit)
+.env
+.env.*

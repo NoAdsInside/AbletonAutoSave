@@ -1,0 +1,158 @@
+//! Locating Ableton Live 12 preference folders and the crash-recovery items inside them.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// Names of items Live is known (from Ableton support articles) to use for crash recovery.
+/// Phase 0 exists to confirm or correct this list for Live 12.
+pub const RECOVERY_ITEMS: &[&str] = &[
+    "BaseFiles",
+    "CrashRecoveryInfo.cfg",
+    "Undo.lock",
+    "Undo.cfg",
+    "Undo",
+];
+
+/// A discovered Live installation's preferences folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LivePrefs {
+    /// Version string taken from the folder name, e.g. "12.1.5".
+    pub version: String,
+    /// Folder that directly contains the recovery items.
+    pub dir: PathBuf,
+}
+
+/// Root folder under which Ableton creates one "Live x.y.z" folder per version.
+pub fn ableton_root() -> Option<PathBuf> {
+    if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("Ableton"))
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Preferences/Ableton"))
+    } else {
+        None
+    }
+}
+
+/// Parse "Live 12.1.5" (optionally with a suffix such as " Beta") into its version string.
+pub fn parse_version_folder(name: &str) -> Option<String> {
+    let rest = name.strip_prefix("Live ")?;
+    let version = rest.split_whitespace().next()?;
+    if version.split('.').all(|part| part.parse::<u32>().is_ok()) {
+        Some(version.to_string())
+    } else {
+        None
+    }
+}
+
+fn version_key(version: &str) -> Vec<u32> {
+    version.split('.').filter_map(|p| p.parse().ok()).collect()
+}
+
+/// List every Live 12 preferences folder under `root`, newest version first.
+/// On Windows the recovery items live in a `Preferences` subfolder; on macOS they
+/// sit directly in the version folder. Both layouts are handled.
+pub fn find_live12(root: &Path) -> io::Result<Vec<LivePrefs>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(version) = parse_version_folder(&name) else { continue };
+        if version_key(&version).first() != Some(&12) {
+            continue;
+        }
+        let nested = entry.path().join("Preferences");
+        let dir = if nested.is_dir() { nested } else { entry.path() };
+        found.push(LivePrefs { version, dir });
+    }
+    found.sort_by(|a, b| version_key(&b.version).cmp(&version_key(&a.version)));
+    Ok(found)
+}
+
+/// One row of an inventory listing.
+#[derive(Debug)]
+pub struct InventoryEntry {
+    pub relative: PathBuf,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+}
+
+/// Recursively list everything under `dir` (used to discover the real Live 12 layout).
+pub fn inventory(dir: &Path) -> io::Result<Vec<InventoryEntry>> {
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out)?;
+    out.sort_by(|a, b| a.relative.cmp(&b.relative));
+    Ok(out)
+}
+
+fn walk(base: &Path, dir: &Path, out: &mut Vec<InventoryEntry>) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = entry.metadata()?;
+        out.push(InventoryEntry {
+            relative: path.strip_prefix(base).unwrap_or(&path).to_path_buf(),
+            is_dir: meta.is_dir(),
+            size: if meta.is_dir() { 0 } else { meta.len() },
+            modified: meta.modified().ok(),
+        });
+        if meta.is_dir() {
+            walk(base, &path, out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Recovery items (from `RECOVERY_ITEMS` plus `extra`) that currently exist in `dir`.
+pub fn present_recovery_items(dir: &Path, extra: &[String]) -> Vec<PathBuf> {
+    RECOVERY_ITEMS
+        .iter()
+        .map(|s| s.to_string())
+        .chain(extra.iter().cloned())
+        .map(|name| dir.join(name))
+        .filter(|p| p.exists())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_version_folders() {
+        assert_eq!(parse_version_folder("Live 12.1.5"), Some("12.1.5".into()));
+        assert_eq!(parse_version_folder("Live 12.2 Beta"), Some("12.2".into()));
+        assert_eq!(parse_version_folder("Live Packs"), None);
+        assert_eq!(parse_version_folder("Max 8"), None);
+    }
+
+    #[test]
+    fn finds_newest_live12_both_layouts() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("Live 11.3.20")).unwrap();
+        fs::create_dir_all(root.path().join("Live 12.0.1")).unwrap();
+        fs::create_dir_all(root.path().join("Live 12.10.0/Preferences")).unwrap();
+        fs::create_dir_all(root.path().join("Live 12.2.0")).unwrap();
+
+        let found = find_live12(root.path()).unwrap();
+        let versions: Vec<_> = found.iter().map(|p| p.version.as_str()).collect();
+        assert_eq!(versions, ["12.10.0", "12.2.0", "12.0.1"]);
+        assert!(found[0].dir.ends_with("Live 12.10.0/Preferences"));
+        assert!(found[1].dir.ends_with("Live 12.2.0"));
+    }
+
+    #[test]
+    fn detects_present_recovery_items() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("BaseFiles")).unwrap();
+        fs::write(dir.path().join("Undo.lock"), b"x").unwrap();
+        fs::write(dir.path().join("Mystery.dat"), b"x").unwrap();
+        let present = present_recovery_items(dir.path(), &["Mystery.dat".into()]);
+        assert_eq!(present.len(), 3);
+    }
+}
