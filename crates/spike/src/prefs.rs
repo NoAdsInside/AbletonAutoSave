@@ -5,15 +5,59 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// Names of items Live is known (from Ableton support articles) to use for crash recovery.
-/// Phase 0 exists to confirm or correct this list for Live 12.
+/// Names of items Live uses for crash recovery. Confirmed on macOS with Live 12.4.16:
+/// BaseFiles/*.als, CrashRecoveryInfo.cfg, CrashDetection.cfg, Undo/ (0.band, bands.cfg)
+/// and Undo.lock. "Undo.cfg" is kept for older Live versions.
 pub const RECOVERY_ITEMS: &[&str] = &[
     "BaseFiles",
     "CrashRecoveryInfo.cfg",
+    "CrashDetection.cfg",
     "Undo.lock",
     "Undo.cfg",
     "Undo",
 ];
+
+/// Live writes files via a temporary "AbletonTmp-NNNN" file and a rename. These are
+/// transient and are ignored when listing, fingerprinting, shadowing or copying.
+pub fn is_transient(name: &str) -> bool {
+    name.starts_with("AbletonTmp-")
+}
+
+/// A path relative to `base`, using '/' separators on every OS (for logs and manifests).
+pub fn rel_string(base: &Path, path: &Path) -> String {
+    path.strip_prefix(base)
+        .unwrap_or(path)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Every file inside the present recovery items, as (relative path, absolute path), sorted.
+pub fn recovery_files(dir: &Path, extra: &[String]) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for item in present_recovery_items(dir, extra) {
+        collect_files(dir, &item, &mut out);
+    }
+    out.sort();
+    out
+}
+
+fn collect_files(base: &Path, path: &Path, out: &mut Vec<(String, PathBuf)>) {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if is_transient(&name) {
+        return;
+    }
+    if path.is_dir() {
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                collect_files(base, &entry.path(), out);
+            }
+        }
+    } else if path.is_file() {
+        out.push((rel_string(base, path), path.to_path_buf()));
+    }
+}
 
 /// A discovered Live installation's preferences folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,5 +198,17 @@ mod tests {
         fs::write(dir.path().join("Mystery.dat"), b"x").unwrap();
         let present = present_recovery_items(dir.path(), &["Mystery.dat".into()]);
         assert_eq!(present.len(), 3);
+    }
+
+    #[test]
+    fn lists_recovery_files_without_transients() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Undo")).unwrap();
+        fs::write(dir.path().join("Undo/0.band"), b"band").unwrap();
+        fs::write(dir.path().join("Undo/AbletonTmp-0000"), b"tmp").unwrap();
+        fs::write(dir.path().join("CrashDetection.cfg"), b"x").unwrap();
+        fs::write(dir.path().join("Log.txt"), b"not recovery").unwrap();
+        let rels: Vec<_> = recovery_files(dir.path(), &[]).into_iter().map(|(r, _)| r).collect();
+        assert_eq!(rels, ["CrashDetection.cfg", "Undo/0.band"]);
     }
 }

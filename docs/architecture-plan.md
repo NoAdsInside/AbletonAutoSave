@@ -5,7 +5,7 @@ Ableton Live 12 only keeps Backup versions once a set has been saved, and it onl
 
 **Key constraint (research findings):** A VST/AU plugin cannot save the host project, and neither the VST3 SDK nor Ableton's Live Object Model (LOM) has a "save set" call. So the solution is a **background companion app** (Rust + Tauri, Windows and macOS, Live 12 only). It reuses the crash-recovery data that Live already writes to disk:
 
-- macOS: `~/Library/Preferences/Ableton/Live 12.x.x/` → `BaseFiles/`, `Undo.lock` / undo data, `CrashRecoveryInfo.cfg`
+- macOS: `~/Library/Preferences/Ableton/Live 12.x.x/` → `BaseFiles/*.als`, `CrashRecoveryInfo.cfg`, `CrashDetection.cfg`, `Undo/` (`0.band`, `bands.cfg`), `Undo.lock` (confirmed in Phase 0, Live 12.4.16)
 - Windows: `%APPDATA%\Ableton\Live 12.x.x\Preferences\` (same items)
 
 Ableton documents a manual recovery procedure: put these files back into the version folder, and Live offers to recover the set on its next launch. We automate that procedure.
@@ -15,9 +15,11 @@ Ableton documents a manual recovery procedure: put these files back into the ver
 companion (tray / menu-bar app, starts at login)
  ├─ LiveDetector     – watches for the Live process starting and exiting (sysinfo crate)
  ├─ PrefsLocator     – finds the active "Live 12.x.x" prefs folder (newest version)
- ├─ SnapshotEngine   – watches the recovery files (notify crate), waits for changes to settle (~5 s),
- │                     copies them atomically into the session dir, keeps the last N snapshots
- ├─ SaveDetector     – decides whether the user saved manually (see Phase 0)
+ ├─ SnapshotEngine   – watches the recovery files (notify crate) and also compares their contents every ~10 s
+ │                     (Live writes Undo/0.band without the OS reporting it), copies them atomically into the
+ │                     session dir, keeps the last N snapshots, and keeps a hard-link shadow so it can take a
+ │                     final snapshot after Live deletes its files on quit
+ ├─ SaveDetector     – reads CrashRecoveryInfo.cfg: a saved .als path means saved; only a template means unsaved
  ├─ Restorer         – after a non-saved exit, puts the latest snapshot back so Live shows "Recover?"
  └─ Janitor          – deletes the session dir after a manual save or after 24 h
 Session dir: <OS temp>/AbletonAutoSave/<session-uuid>/{snapshots/, session.json}
@@ -35,10 +37,10 @@ Session dir: <OS temp>/AbletonAutoSave/<session-uuid>/{snapshots/, session.json}
 Run this on a Mac and a Windows machine with Live 12:
 - Confirm that BaseFiles and the undo data change continuously while an untitled set is edited, and record the update frequency.
 - Confirm what happens to these files on a clean "Don't Save" quit (deleted? when?), and whether snapshots copied before the quit restore correctly.
-- Find a reliable manual-save signal. Candidates: a change to the recent-documents list in `Preferences.cfg`, the set path recorded in `CrashRecoveryInfo.cfg`, or the Live window title (on macOS this needs a permission prompt).
+- Find a reliable manual-save signal. **Found on macOS:** `CrashRecoveryInfo.cfg` references the saved `.als` path after any save, and only the template before. `Preferences.cfg` was ruled out because Live rewrites it without saves.
 - Test copying the files while Live holds them open (Windows file locks) → decide between shadow copy and retry-on-lock.
 
-If re-seeding does not work reliably, the fallback is to snapshot only the BaseFiles `.als` (this loses the undo deltas since the last base). Escalate to the user before going further.
+**macOS status:** putting files back works (Live offers recovery), but the first snapshots missed recent edits, so content polling and a hard-link shadow were added to the spike. If recent edits are still lost, and Live's own crash recovery loses the same edits, the companion can only match Live's crash recovery. Escalate to the user before going further. (Snapshotting only `BaseFiles/*.als` is not a useful fallback, because before the first save it is just the template.) Full results: `docs/phase0-test-procedure.md`.
 
 **Phase 1 — Core engine (Rust library crate)**: PrefsLocator, LiveDetector, SnapshotEngine, SaveDetector, Janitor, with unit tests against fixture folders.
 

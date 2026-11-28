@@ -14,7 +14,7 @@ A VST/AU plugin cannot save the host project. Neither the VST3 SDK nor Ableton's
 
 | Phase | Scope | Status |
 |-------|-------|--------|
-| 0 | Feasibility spike (`aas-spike` CLI and test procedure) | Tool built; experiments not yet run |
+| 0 | Feasibility spike (`aas-spike` CLI and test procedure) | macOS: passed (restore matches Live's crash recovery; save signal found). Windows: not yet run |
 | 1 | Core engine: locate prefs, detect Live, snapshot, detect saves, cleanup | Not started |
 | 2 | Restorer with safety checks | Not started |
 | 3 | Tauri tray app and settings | Not started |
@@ -26,8 +26,11 @@ A VST/AU plugin cannot save the host project. Neither the VST3 SDK nor Ableton's
 crates/spike/            aas-spike CLI for Phase 0
   src/prefs.rs           find Live 12 preference folders and recovery items
   src/live.rs            detect whether Live is running
+  src/fingerprint.rs     content fingerprints (catch changes the OS does not report)
+  src/shadow.rs          hard-link shadow that keeps Live's final writes after it quits
+  src/savesignal.rs      detect a manual save from CrashRecoveryInfo.cfg
   src/snapshot.rs        snapshot, prune and restore (atomic, with safety checks)
-  src/main.rs            CLI: locate | inventory | watch | snapshot | restore
+  src/main.rs            CLI: locate | inventory | watch | snapshot | restore | save-state
 docs/architecture-plan.md     approved architecture and phased plan
 docs/phase0-test-procedure.md how to run the Phase 0 experiments
 ```
@@ -46,10 +49,22 @@ Requires Rust 1.89 or later. `.cargo/config.toml` makes Cargo choose dependency 
 ```sh
 aas-spike locate                                   # list Live 12 prefs folders; is Live running?
 aas-spike inventory                                # list every file in the prefs folder
-aas-spike watch --log run.log --snapshot-to snaps  # log changes and snapshot after they settle
+aas-spike watch --log run.log --snapshot-to snaps --shadow shadow
+                                                   # log changes, check contents every 10 s,
+                                                   # snapshot after changes settle, and take a
+                                                   # final snapshot from the shadow when Live exits
 aas-spike snapshot --out snaps                     # one snapshot now
 aas-spike restore snaps                            # restore newest snapshot (Live must be closed)
+aas-spike save-state                               # SAVED <path> | UNSAVED | UNKNOWN
 ```
+
+Key `watch` log lines:
+
+| Line | Meaning |
+|------|---------|
+| `POLL-CHANGE ... NO-EVENT` | A recovery file changed and the OS sent no change event |
+| `SAVE-SIGNAL` | The set's save state changed |
+| `FINAL-SNAPSHOT` / `FINAL-DIFF` | Final contents captured after Live exited, and how they differ from the last snapshot |
 
 `restore` refuses to run while Live is open or while Live has its own crash-recovery data pending.
 
