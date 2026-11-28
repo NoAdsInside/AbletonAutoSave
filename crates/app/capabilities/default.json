@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Permissions for the settings window. It only calls this app's own commands and listens for its events.",
+  "windows": ["settings"],
+  "permissions": ["core:default"]
+}

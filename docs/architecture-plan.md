@@ -22,7 +22,8 @@ companion (tray / menu-bar app, starts at login)
  ├─ SaveDetector     – reads CrashRecoveryInfo.cfg: a saved .als path means saved; only a template means unsaved
  ├─ Restorer         – after a non-saved exit, puts the latest snapshot back so Live shows "Recover?"
  └─ Janitor          – deletes the session dir after a manual save or after 24 h
-Session dir: <OS temp>/AbletonAutoSave/<session-uuid>/{snapshots/, session.json}
+Session dir: <app local data>/sessions/<id>/{session.json, snapshots/, shadow/}
+  (macOS ~/Library/Application Support/io.github.noadsinside.abletonautosave, Windows %LOCALAPPDATA%\io.github.noadsinside.abletonautosave)
 ```
 
 **Lifecycle**
@@ -43,12 +44,16 @@ Run this on a Mac and a Windows machine with Live 12:
 **macOS status:** putting files back works (Live offers recovery), but the first snapshots missed recent edits, so content polling and a hard-link shadow were added to the spike. If recent edits are still lost, and Live's own crash recovery loses the same edits, the companion can only match Live's crash recovery. Escalate to the user before going further. (Snapshotting only `BaseFiles/*.als` is not a useful fallback, because before the first save it is just the template.) Full results: `docs/phase0-test-procedure.md`.
 
 **Phase 1 — Core engine (Rust library crate)**: PrefsLocator, LiveDetector, SnapshotEngine, SaveDetector, Janitor, with unit tests against fixture folders.
+*Implemented in `crates/core`.* Change from the plan: sessions live in the app's local data folder rather than the OS temp folder. It is on the same disk as Live's preferences (needed for hard links), and the OS does not clear it on reboot, so a session survives a power cut within the retention period.
 
 **Phase 2 — Restorer**: atomic restore (never overwrite recovery files that are already there, because that means Live crashed for real and has its own recovery pending), plus a confirmation prompt in the tray.
+*Implemented in `crates/core/src/restore.rs`.* Change from the plan: there is no confirmation prompt. Restore runs automatically after a "Don't Save" quit (the "auto_restore" setting, on by default) and a notification reports it. Live's own recovery prompt is the confirmation step. With the setting off, "Restore last unsaved session" in the tray restores on demand.
 
 **Phase 3 — Tauri shell**: tray icon (idle / protecting / unsaved session available), settings (retention hours, snapshot count, start at login), logs.
+*Implemented in `crates/app`.* Status appears in the tray menu and tooltip rather than as separate icon variants. Also includes notifications, a single-instance guard, and a settings window that lists sessions.
 
 **Phase 4 — Packaging**: macOS signed and notarised `.dmg` with a LaunchAgent for login start; Windows signed MSI or NSIS installer with a Run-key entry for login start. CI builds both in GitHub Actions.
+*Implemented* (`tauri.conf.json`, `.github/workflows/`). Start at login uses tauri-plugin-autostart: a LaunchAgent on macOS and the Run registry key on Windows. Signing and notarisation run in CI only when the Apple secrets are configured; otherwise builds are ad-hoc signed (macOS) or unsigned (Windows). See `docs/building-and-releasing.md`.
 
 **Optional later**: a Max for Live status device for the default template that pings the companion over localhost OSC/UDP.
 

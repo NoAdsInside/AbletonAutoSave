@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ableton Auto-Save</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Ableton Auto-Save</h1>
+      <p class="muted">Protects untitled Live sets from the moment Live opens. Live's own Save and Save As are never changed.</p>
+    </header>
+
+    <section class="card" aria-labelledby="status-h">
+      <h2 id="status-h">Status</h2>
+      <p id="status" class="status" role="status">Loading…</p>
+      <div class="actions">
+        <button id="restore" type="button">Restore last unsaved session</button>
+        <button id="open" type="button" class="secondary">Open sessions folder</button>
+      </div>
+      <p id="message" class="message" role="status" hidden></p>
+    </section>
+
+    <section class="card" aria-labelledby="settings-h">
+      <h2 id="settings-h">Settings</h2>
+      <form id="settings">
+        <label class="check"><input type="checkbox" name="auto_restore">
+          <span>Offer recovery automatically after Live quits without saving</span></label>
+        <label class="check"><input type="checkbox" name="start_at_login">
+          <span>Start when I log in</span></label>
+        <label class="check"><input type="checkbox" name="notifications">
+          <span>Show notifications</span></label>
+
+        <div class="grid">
+          <label>Keep sessions for (hours)
+            <input type="number" name="retention_hours" min="1" max="168" required></label>
+          <label>Snapshots kept per session
+            <input type="number" name="max_snapshots" min="1" max="200" required></label>
+          <label>Check for changes every (seconds)
+            <input type="number" name="poll_secs" min="2" max="300" required></label>
+          <label>Wait after changes before a snapshot (seconds)
+            <input type="number" name="settle_secs" min="1" max="60" required></label>
+        </div>
+        <div class="actions">
+          <button type="submit">Save settings</button>
+          <span id="saved" class="muted" role="status"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="sessions-h">
+      <h2 id="sessions-h">Sessions</h2>
+      <p class="muted">Deleted automatically after a manual save, or after the retention period.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Started</th><th>State</th><th>Snapshots</th><th>Live</th></tr></thead>
+          <tbody id="sessions"><tr><td colspan="4" class="muted">No sessions</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="muted" id="info"></footer>
+  </main>
+  <script src="main.js"></script>
+</body>
+</html>

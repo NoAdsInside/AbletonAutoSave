@@ -1,13 +1,6 @@
 //! Phase 0 feasibility spike for the Ableton Live auto-save companion.
 //! See docs/phase0-test-procedure.md for how to run the experiments.
 
-mod fingerprint;
-mod live;
-mod prefs;
-mod savesignal;
-mod shadow;
-mod snapshot;
-
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -19,12 +12,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use clap::{Parser, Subcommand};
 use notify::{RecursiveMode, Watcher};
 
-use fingerprint::Fingerprint;
-use savesignal::SaveState;
-use shadow::Shadow;
+use aas_core::fingerprint::Fingerprint;
+use aas_core::savesignal::SaveState;
+use aas_core::shadow::Shadow;
+use aas_core::{fingerprint, live, prefs, savesignal, snapshot};
 
 #[derive(Parser)]
-#[command(version, about = "Inspect, watch, snapshot and restore Ableton Live 12 crash-recovery files")]
+#[command(
+    version,
+    about = "Inspect, watch, snapshot and restore Ableton Live 12 crash-recovery files"
+)]
 struct Cli {
     /// Override the Live preferences folder (default: newest Live 12 folder found)
     #[arg(long, global = true)]
@@ -101,10 +98,14 @@ fn resolve_prefs(override_dir: Option<PathBuf>) -> AnyResult<PathBuf> {
     if let Some(dir) = override_dir {
         return Ok(dir);
     }
-    let root = prefs::ableton_root().ok_or("unsupported OS: cannot find Ableton preferences root")?;
-    let found = prefs::find_live12(&root)
-        .map_err(|e| format!("cannot read {}: {e}", root.display()))?;
-    let newest = found.into_iter().next().ok_or("no Live 12 preferences folder found")?;
+    let root =
+        prefs::ableton_root().ok_or("unsupported OS: cannot find Ableton preferences root")?;
+    let found =
+        prefs::find_live12(&root).map_err(|e| format!("cannot read {}: {e}", root.display()))?;
+    let newest = found
+        .into_iter()
+        .next()
+        .ok_or("no Live 12 preferences folder found")?;
     Ok(newest.dir)
 }
 
@@ -121,11 +122,22 @@ fn run(cli: Cli) -> AnyResult<()> {
                     .map(|d| format!("{}s ago", d.as_secs()))
                     .unwrap_or_else(|| "?".into());
                 let kind = if e.is_dir { "dir " } else { "file" };
-                println!("{kind}\t{:>12}\t{age:>12}\t{}", e.size, e.relative.display());
+                println!(
+                    "{kind}\t{:>12}\t{age:>12}\t{}",
+                    e.size,
+                    e.relative.display()
+                );
             }
             Ok(())
         }
-        Command::Watch { log, snapshot_to, settle, keep, poll, shadow } => {
+        Command::Watch {
+            log,
+            snapshot_to,
+            settle,
+            keep,
+            poll,
+            shadow,
+        } => {
             let dir = resolve_prefs(cli.prefs)?;
             let opts = WatchOpts {
                 snapshot_to,
@@ -139,7 +151,11 @@ fn run(cli: Cli) -> AnyResult<()> {
         Command::Snapshot { out } => {
             let dir = resolve_prefs(cli.prefs)?;
             let (snap, files) = snapshot::take_snapshot(&dir, &out, &cli.extra, "manual")?;
-            println!("snapshot written to {} ({} files)", snap.display(), files.len());
+            println!(
+                "snapshot written to {} ({} files)",
+                snap.display(),
+                files.len()
+            );
             Ok(())
         }
         Command::Restore { from } => restore(cli.prefs, from, &cli.extra),
@@ -188,7 +204,11 @@ fn locate() -> AnyResult<()> {
         println!("No Live 12 preference folders found.");
     }
     for (i, p) in found.iter().enumerate() {
-        let marker = if i == 0 { " (newest, used by default)" } else { "" };
+        let marker = if i == 0 {
+            " (newest, used by default)"
+        } else {
+            ""
+        };
         println!("Live {}{marker}: {}", p.version, p.dir.display());
         for item in prefs::present_recovery_items(&p.dir, &[]) {
             println!("    recovery item present: {}", item.display());
@@ -205,7 +225,10 @@ struct Logger {
 
 impl Logger {
     fn line(&mut self, msg: &str) {
-        let wall = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         let text = format!("{wall}\t+{:.1}s\t{msg}", self.start.elapsed().as_secs_f64());
         println!("{text}");
         if let Some(f) = self.file.as_mut() {
@@ -220,11 +243,6 @@ struct WatchOpts {
     keep: usize,
     poll: Option<Duration>,
     shadow: Option<PathBuf>,
-}
-
-fn is_recovery_rel(rel: &str, extra: &[String]) -> bool {
-    let first = rel.split('/').next().unwrap_or("");
-    prefs::RECOVERY_ITEMS.contains(&first) || extra.iter().any(|e| e == first)
 }
 
 /// All mutable state of a watch run.
@@ -255,7 +273,9 @@ impl WatchSession<'_> {
     }
 
     fn refresh_shadow(&mut self) {
-        let Some(shadow) = self.shadow.as_ref() else { return };
+        let Some(shadow) = self.shadow.as_ref() else {
+            return;
+        };
         match shadow.refresh(self.dir, self.extra) {
             Ok(r) => {
                 for rel in &r.linked {
@@ -276,12 +296,17 @@ impl WatchSession<'_> {
 
     fn on_event(&mut self, kind: &notify::EventKind, path: &Path) {
         let rel = prefs::rel_string(self.dir, path);
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         if prefs::is_transient(&name) {
             return; // Live's write-then-rename temp files: pure noise in the log
         }
-        let size = std::fs::metadata(path).map(|m| m.len().to_string()).unwrap_or("-".into());
-        let recovery = is_recovery_rel(&rel, self.extra);
+        let size = std::fs::metadata(path)
+            .map(|m| m.len().to_string())
+            .unwrap_or("-".into());
+        let recovery = prefs::is_recovery_rel(&rel, self.extra);
         self.log.line(&format!(
             "{kind:?}\t{rel}\tsize={size}{}",
             if recovery { "\t[recovery]" } else { "" }
@@ -300,8 +325,13 @@ impl WatchSession<'_> {
         let fp = fingerprint::fingerprint(self.dir, self.extra);
         let changed = fingerprint::changed(&self.last_fp, &fp);
         for rel in &changed {
-            let seen = if self.evented.contains(rel) { "event-seen" } else { "NO-EVENT" };
-            self.log.line(&format!("POLL-CHANGE\t{rel}\t{}\t{seen}", fp[rel]));
+            let seen = if self.evented.contains(rel) {
+                "event-seen"
+            } else {
+                "NO-EVENT"
+            };
+            self.log
+                .line(&format!("POLL-CHANGE\t{rel}\t{}\t{seen}", fp[rel]));
         }
         if !changed.is_empty() {
             self.dirty_since = Some(Instant::now());
@@ -313,7 +343,9 @@ impl WatchSession<'_> {
     }
 
     fn snapshot_if_settled(&mut self) {
-        let (Some(out), Some(since)) = (self.opts.snapshot_to.clone(), self.dirty_since) else { return };
+        let (Some(out), Some(since)) = (self.opts.snapshot_to.clone(), self.dirty_since) else {
+            return;
+        };
         if !self.running || since.elapsed() < self.opts.settle {
             return;
         }
@@ -333,7 +365,9 @@ impl WatchSession<'_> {
     /// Live has exited: snapshot the shadow (final contents) and compare with the last snapshot.
     fn on_live_exit(&mut self) {
         self.dirty_since = None;
-        let Some(shadow) = self.shadow.as_ref() else { return };
+        let Some(shadow) = self.shadow.as_ref() else {
+            return;
+        };
         let out = self
             .opts
             .snapshot_to
@@ -343,17 +377,28 @@ impl WatchSession<'_> {
         let clear = shadow.clear();
         match result {
             Ok((path, files)) => {
-                self.log.line(&format!("FINAL-SNAPSHOT\t{}\t(taken from the shadow after Live exited)", path.display()));
+                self.log.line(&format!(
+                    "FINAL-SNAPSHOT\t{}\t(taken from the shadow after Live exited)",
+                    path.display()
+                ));
                 match &self.last_snap_fp {
-                    None => self.log.line("FINAL-COMPARE\tno earlier snapshot to compare with"),
+                    None => self
+                        .log
+                        .line("FINAL-COMPARE\tno earlier snapshot to compare with"),
                     Some(last) => {
                         let diffs = fingerprint::changed(last, &files);
                         if diffs.is_empty() {
                             self.log.line("FINAL-COMPARE\tSAME as last snapshot");
                         }
                         for rel in diffs {
-                            let before = last.get(&rel).map(|p| p.to_string()).unwrap_or("absent".into());
-                            self.log.line(&format!("FINAL-DIFF\t{rel}\tlast: {before}\tfinal: {}", files[&rel]));
+                            let before = last
+                                .get(&rel)
+                                .map(|p| p.to_string())
+                                .unwrap_or("absent".into());
+                            self.log.line(&format!(
+                                "FINAL-DIFF\t{rel}\tlast: {before}\tfinal: {}",
+                                files[&rel]
+                            ));
                         }
                     }
                 }
@@ -400,7 +445,10 @@ fn watch(dir: &Path, log: Option<PathBuf>, opts: WatchOpts, extra: &[String]) ->
     let mut s = WatchSession {
         dir,
         extra,
-        log: Logger { start: Instant::now(), file },
+        log: Logger {
+            start: Instant::now(),
+            file,
+        },
         shadow,
         running: live::live_running(),
         last_fp: Fingerprint::new(),
@@ -410,17 +458,22 @@ fn watch(dir: &Path, log: Option<PathBuf>, opts: WatchOpts, extra: &[String]) ->
         dirty_since: None,
         opts,
     };
-    s.log.line(&format!("watching {} (Ctrl+C to stop)", dir.display()));
+    s.log
+        .line(&format!("watching {} (Ctrl+C to stop)", dir.display()));
     s.log.line(&format!(
         "options: snapshot_to={:?} settle={}s poll={} shadow={:?}",
         s.opts.snapshot_to,
         s.opts.settle.as_secs(),
-        s.opts.poll.map(|p| format!("{}s", p.as_secs())).unwrap_or("off".into()),
+        s.opts
+            .poll
+            .map(|p| format!("{}s", p.as_secs()))
+            .unwrap_or("off".into()),
         s.opts.shadow
     ));
     s.log.line(&format!("live_running={}", s.running));
     s.save_state = savesignal::read_state(dir);
-    s.log.line(&format!("SAVE-SIGNAL\t{}\t(at start)", s.save_state));
+    s.log
+        .line(&format!("SAVE-SIGNAL\t{}\t(at start)", s.save_state));
     if s.running {
         s.on_live_start();
     }

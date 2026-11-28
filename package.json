@@ -1,0 +1,15 @@
+{
+  "name": "ableton-autosave",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Build tooling for the Ableton Auto-Save tray app (Tauri CLI only; the app's UI needs no frontend build).",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "python3 scripts/gen-icons.py"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0"
+  }
+}

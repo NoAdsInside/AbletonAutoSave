@@ -44,7 +44,10 @@ pub fn recovery_files(dir: &Path, extra: &[String]) -> Vec<(String, PathBuf)> {
 }
 
 fn collect_files(base: &Path, path: &Path, out: &mut Vec<(String, PathBuf)>) {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     if is_transient(&name) {
         return;
     }
@@ -94,6 +97,27 @@ fn version_key(version: &str) -> Vec<u32> {
     version.split('.').filter_map(|p| p.parse().ok()).collect()
 }
 
+/// The preferences folder of the newest Live 12 version installed for this user.
+pub fn newest_live12() -> Option<PathBuf> {
+    let root = ableton_root()?;
+    find_live12(&root).ok()?.into_iter().next().map(|p| p.dir)
+}
+
+/// Version string for a preferences folder ("12.4.16"), from the "Live x.y.z" component.
+pub fn version_of(prefs_dir: &Path) -> String {
+    prefs_dir
+        .components()
+        .rev()
+        .find_map(|c| parse_version_folder(&c.as_os_str().to_string_lossy()))
+        .unwrap_or_else(|| "unknown".into())
+}
+
+/// True if a path relative to the preferences folder is inside a recovery item.
+pub fn is_recovery_rel(rel: &str, extra: &[String]) -> bool {
+    let first = rel.split('/').next().unwrap_or("");
+    RECOVERY_ITEMS.contains(&first) || extra.iter().any(|e| e == first)
+}
+
 /// List every Live 12 preferences folder under `root`, newest version first.
 /// On Windows the recovery items live in a `Preferences` subfolder; on macOS they
 /// sit directly in the version folder. Both layouts are handled.
@@ -105,12 +129,18 @@ pub fn find_live12(root: &Path) -> io::Result<Vec<LivePrefs>> {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(version) = parse_version_folder(&name) else { continue };
+        let Some(version) = parse_version_folder(&name) else {
+            continue;
+        };
         if version_key(&version).first() != Some(&12) {
             continue;
         }
         let nested = entry.path().join("Preferences");
-        let dir = if nested.is_dir() { nested } else { entry.path() };
+        let dir = if nested.is_dir() {
+            nested
+        } else {
+            entry.path()
+        };
         found.push(LivePrefs { version, dir });
     }
     found.sort_by(|a, b| version_key(&b.version).cmp(&version_key(&a.version)));
@@ -201,6 +231,20 @@ mod tests {
     }
 
     #[test]
+    fn version_and_recovery_helpers() {
+        assert_eq!(version_of(Path::new("/x/Ableton/Live 12.4.16")), "12.4.16");
+        assert_eq!(
+            version_of(Path::new("C:/x/Ableton/Live 12.1.0/Preferences")),
+            "12.1.0"
+        );
+        assert_eq!(version_of(Path::new("/tmp/prefs")), "unknown");
+        assert!(is_recovery_rel("Undo/0.band", &[]));
+        assert!(is_recovery_rel("CrashDetection.cfg", &[]));
+        assert!(!is_recovery_rel("Preferences.cfg", &[]));
+        assert!(is_recovery_rel("Mystery.dat", &["Mystery.dat".into()]));
+    }
+
+    #[test]
     fn lists_recovery_files_without_transients() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join("Undo")).unwrap();
@@ -208,7 +252,10 @@ mod tests {
         fs::write(dir.path().join("Undo/AbletonTmp-0000"), b"tmp").unwrap();
         fs::write(dir.path().join("CrashDetection.cfg"), b"x").unwrap();
         fs::write(dir.path().join("Log.txt"), b"not recovery").unwrap();
-        let rels: Vec<_> = recovery_files(dir.path(), &[]).into_iter().map(|(r, _)| r).collect();
+        let rels: Vec<_> = recovery_files(dir.path(), &[])
+            .into_iter()
+            .map(|(r, _)| r)
+            .collect();
         assert_eq!(rels, ["CrashDetection.cfg", "Undo/0.band"]);
     }
 }

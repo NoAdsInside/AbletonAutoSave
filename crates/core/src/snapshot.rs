@@ -53,7 +53,10 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<u32> {
 }
 
 fn unix_millis() -> u128 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
 }
 
 /// Copy all present recovery items from `prefs_dir` into a new timestamped folder under `out`.
@@ -69,7 +72,10 @@ pub fn take_snapshot(
 ) -> io::Result<(PathBuf, Fingerprint)> {
     let items = present_recovery_items(prefs_dir, extra);
     if items.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "no recovery items present"));
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "no recovery items present",
+        ));
     }
     let stamp = unix_millis();
     let partial = out.join(format!("{stamp}.partial"));
@@ -188,14 +194,23 @@ mod tests {
         assert!(manifest.contains("file\tBaseFiles/Untitled.als\tsize=8 hash="));
         assert_eq!(
             files.keys().collect::<Vec<_>>(),
-            ["BaseFiles/Untitled.als", "CrashRecoveryInfo.cfg", "Undo.lock"]
+            [
+                "BaseFiles/Untitled.als",
+                "CrashRecoveryInfo.cfg",
+                "Undo.lock"
+            ]
         );
 
         // Simulate Live deleting recovery data on a clean "Don't Save" quit.
         let target = tempfile::tempdir().unwrap();
-        let restored = restore_snapshot(&snap, target.path(), false, &[]).unwrap().unwrap();
+        let restored = restore_snapshot(&snap, target.path(), false, &[])
+            .unwrap()
+            .unwrap();
         assert_eq!(restored.len(), 3);
-        assert_eq!(fs::read(target.path().join("BaseFiles/Untitled.als")).unwrap(), b"set-data");
+        assert_eq!(
+            fs::read(target.path().join("BaseFiles/Untitled.als")).unwrap(),
+            b"set-data"
+        );
     }
 
     #[test]
@@ -226,6 +241,9 @@ mod tests {
         assert!(out.path().join("200").exists());
         assert!(!out.path().join("100").exists());
         assert!(out.path().join("400.partial").exists());
-        assert_eq!(latest_snapshot(out.path()).unwrap().unwrap(), out.path().join("300"));
+        assert_eq!(
+            latest_snapshot(out.path()).unwrap().unwrap(),
+            out.path().join("300")
+        );
     }
 }

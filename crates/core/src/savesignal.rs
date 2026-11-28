@@ -42,7 +42,8 @@ pub fn read_state_file(file: &Path) -> SaveState {
 }
 
 fn has_component(path: &str, name: &str) -> bool {
-    path.split(['/', '\\']).any(|c| c.eq_ignore_ascii_case(name))
+    path.split(['/', '\\'])
+        .any(|c| c.eq_ignore_ascii_case(name))
 }
 
 pub fn classify(paths: &[String]) -> SaveState {
@@ -87,8 +88,12 @@ pub fn extract_als_paths(bytes: &[u8]) -> Vec<String> {
 }
 
 fn decode_utf16le(bytes: &[u8]) -> String {
-    let units = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]]));
-    char::decode_utf16(units).map(|r| r.unwrap_or('\u{FFFD}')).collect()
+    let units = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]));
+    char::decode_utf16(units)
+        .map(|r| r.unwrap_or('\u{FFFD}'))
+        .collect()
 }
 
 /// The absolute path at the end of a text run, ignoring a short junk prefix (Live's binary
@@ -97,7 +102,10 @@ fn absolute_part(candidate: &str) -> Option<&str> {
     let bytes = candidate.as_bytes();
     // Windows drive path: "C:\" or "C:/"
     for i in 0..bytes.len().saturating_sub(2) {
-        if bytes[i].is_ascii_alphabetic() && bytes[i + 1] == b':' && matches!(bytes[i + 2], b'\\' | b'/') {
+        if bytes[i].is_ascii_alphabetic()
+            && bytes[i + 1] == b':'
+            && matches!(bytes[i + 2], b'\\' | b'/')
+        {
             return Some(&candidate[i..]);
         }
     }
@@ -128,7 +136,8 @@ mod tests {
 
     const TEMPLATE: &str =
         "/Applications/Ableton Live 12 Suite.app/Contents/App-Resources/Builtin/Templates/DefaultLiveSet.als";
-    const BASE: &str = "/Users/u/Library/Preferences/Ableton/Live 12.4.16/BaseFiles/DefaultLiveSet.als";
+    const BASE: &str =
+        "/Users/u/Library/Preferences/Ableton/Live 12.4.16/BaseFiles/DefaultLiveSet.als";
 
     #[test]
     fn untitled_set_is_unsaved() {
@@ -139,7 +148,9 @@ mod tests {
         bytes.extend_from_slice(b"\x00BaseFiles/DefaultLiveSet.alsS\x02");
         assert_eq!(
             classify(&extract_als_paths(&bytes)),
-            SaveState::Unsaved { template: Some(TEMPLATE.into()) }
+            SaveState::Unsaved {
+                template: Some(TEMPLATE.into())
+            }
         );
     }
 
@@ -159,7 +170,10 @@ mod tests {
     #[test]
     fn windows_paths() {
         let unsaved = "x\x00C:\\ProgramData\\Ableton\\Live 12 Suite\\Resources\\Builtin\\Templates\\DefaultLiveSet.als\x00";
-        assert!(matches!(classify(&extract_als_paths(unsaved.as_bytes())), SaveState::Unsaved { .. }));
+        assert!(matches!(
+            classify(&extract_als_paths(unsaved.as_bytes())),
+            SaveState::Unsaved { .. }
+        ));
         let saved = "\x00SD:\\Music\\Track Project\\Track.als\x00";
         assert_eq!(
             classify(&extract_als_paths(saved.as_bytes())),
@@ -172,7 +186,9 @@ mod tests {
         let p = "/Users/u/Music/Ableton/User Library/Templates/My Default.als";
         assert_eq!(
             classify(&[p.to_string()]),
-            SaveState::Unsaved { template: Some(p.into()) }
+            SaveState::Unsaved {
+                template: Some(p.into())
+            }
         );
     }
 }

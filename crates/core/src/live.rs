@@ -29,9 +29,15 @@ mod tests {
 
     #[test]
     fn recognises_live_executables() {
-        assert!(is_live_exe("/Applications/Ableton Live 12 Suite.app/Contents/MacOS/Live"));
-        assert!(is_live_exe(r"C:\ProgramData\Ableton\Live 12 Suite\Program\Ableton Live 12 Suite.exe"));
-        assert!(!is_live_exe("/Applications/Ableton Live 12 Suite.app/Contents/MacOS/Max"));
+        assert!(is_live_exe(
+            "/Applications/Ableton Live 12 Suite.app/Contents/MacOS/Live"
+        ));
+        assert!(is_live_exe(
+            r"C:\ProgramData\Ableton\Live 12 Suite\Program\Ableton Live 12 Suite.exe"
+        ));
+        assert!(!is_live_exe(
+            "/Applications/Ableton Live 12 Suite.app/Contents/MacOS/Max"
+        ));
         assert!(!is_live_exe("/usr/bin/live-server"));
     }
 }

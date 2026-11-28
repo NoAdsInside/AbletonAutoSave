@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Ableton Auto-Save",
+  "mainBinaryName": "ableton-autosave",
+  "version": "0.1.0",
+  "identifier": "io.github.noadsinside.abletonautosave",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "settings",
+        "title": "Ableton Auto-Save",
+        "width": 560,
+        "height": 720,
+        "minWidth": 420,
+        "minHeight": 480,
+        "visible": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Music",
+    "shortDescription": "Protects unsaved Ableton Live sets from the moment Live launches",
+    "longDescription": "A background companion that copies Ableton Live's crash-recovery data while an untitled set is open. If Live quits without a save, Live offers to recover the set the next time it opens. Live's own Save and Save As are never touched.",
+    "copyright": "Copyright (c) 2026 NoAdsInside",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

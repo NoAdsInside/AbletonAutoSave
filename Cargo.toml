@@ -1,3 +1,15 @@
 [workspace]
 resolver = "2"
-members = ["crates/spike"]
+members = ["crates/core", "crates/spike", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+repository = "https://github.com/NoAdsInside/AbletonAutoSave"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

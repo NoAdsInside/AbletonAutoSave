@@ -86,7 +86,9 @@ fn shadow_files(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&d) else { continue };
+        let Ok(entries) = fs::read_dir(&d) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
@@ -122,19 +124,34 @@ mod tests {
 
         // In-place append (same file), as Live does to 0.band while editing.
         use std::io::Write;
-        let mut f = fs::OpenOptions::new().append(true).open(prefs.path().join("Undo/0.band")).unwrap();
+        let mut f = fs::OpenOptions::new()
+            .append(true)
+            .open(prefs.path().join("Undo/0.band"))
+            .unwrap();
         f.write_all(b"+edit2").unwrap();
         drop(f);
-        assert_eq!(fs::read(shadow.current().join("Undo/0.band")).unwrap(), b"edit1+edit2");
+        assert_eq!(
+            fs::read(shadow.current().join("Undo/0.band")).unwrap(),
+            b"edit1+edit2"
+        );
         assert!(shadow.refresh(prefs.path(), &[]).unwrap().linked.is_empty());
 
         // Live quits: deletes 0.band first, then the rest. The shadow keeps final contents.
         fs::remove_file(prefs.path().join("Undo/0.band")).unwrap();
         fs::remove_file(prefs.path().join("BaseFiles/DefaultLiveSet.als")).unwrap();
         let report = shadow.refresh(prefs.path(), &[]).unwrap();
-        assert!(report.pruned.is_empty(), "must not prune while Live is quitting");
-        assert_eq!(fs::read(shadow.current().join("Undo/0.band")).unwrap(), b"edit1+edit2");
-        assert!(shadow.current().join("BaseFiles/DefaultLiveSet.als").exists());
+        assert!(
+            report.pruned.is_empty(),
+            "must not prune while Live is quitting"
+        );
+        assert_eq!(
+            fs::read(shadow.current().join("Undo/0.band")).unwrap(),
+            b"edit1+edit2"
+        );
+        assert!(shadow
+            .current()
+            .join("BaseFiles/DefaultLiveSet.als")
+            .exists());
     }
 
     #[test]
@@ -146,7 +163,11 @@ mod tests {
 
         // Replace via temp file + rename (a new file), as Live does with AbletonTmp-0000.
         fs::write(prefs.path().join("Undo/AbletonTmp-0000"), b"rewritten").unwrap();
-        fs::rename(prefs.path().join("Undo/AbletonTmp-0000"), prefs.path().join("Undo/0.band")).unwrap();
+        fs::rename(
+            prefs.path().join("Undo/AbletonTmp-0000"),
+            prefs.path().join("Undo/0.band"),
+        )
+        .unwrap();
         // A save swaps the base file.
         fs::remove_file(prefs.path().join("BaseFiles/DefaultLiveSet.als")).unwrap();
         fs::write(prefs.path().join("BaseFiles/Song.als"), b"saved").unwrap();
@@ -154,6 +175,9 @@ mod tests {
         let report = shadow.refresh(prefs.path(), &[]).unwrap();
         assert_eq!(report.linked, ["BaseFiles/Song.als", "Undo/0.band"]);
         assert_eq!(report.pruned, ["BaseFiles/DefaultLiveSet.als"]);
-        assert_eq!(fs::read(shadow.current().join("Undo/0.band")).unwrap(), b"rewritten");
+        assert_eq!(
+            fs::read(shadow.current().join("Undo/0.band")).unwrap(),
+            b"rewritten"
+        );
     }
 }
